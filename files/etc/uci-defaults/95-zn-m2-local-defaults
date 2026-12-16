@@ -1,9 +1,113 @@
 #!/bin/sh
+# ZN-M2 定制固件首次启动配置（执行后 OpenWrt 自动删除本脚本）
+# 目标：512MB / 无无线 / NSS 硬件加速 / 双WAN mwan3 3:1 / 简体中文
 
+# ---------- 管理地址与主题 ----------
 uci -q set network.lan.ipaddr='10.0.0.1'
 uci -q set network.lan.netmask='255.255.255.0'
-uci commit network
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
-uci commit luci
+uci -q set luci.main.lang='zh_cn'
+
+# ---------- 双 WAN：把 lan1 拆出来做第二 WAN (wanb) ----------
+# 原厂 DSA 端口：wan + lan1 lan2 lan3。拆分后：wan / wanb(lan1) / LAN(lan2,lan3)
+uci -q delete network.lan.ports
+uci -q add_list network.lan.ports='lan2'
+uci -q add_list network.lan.ports='lan3'
+
+# 第二 WAN 走 DHCP（移动宽带光猫/上级路由分配地址）
+uci -q delete network.wanb
+uci -q set network.wanb='interface'
+uci -q set network.wanb.proto='dhcp'
+uci -q set network.wanb.device='lan1'
+uci -q set network.wanb.defaultroute='0'
+uci -q set network.wanb.metric='20'
+
+uci commit network
+
+# ---------- 防火墙：把 wanb 加入 wan 区域 ----------
+uci -q add_list firewall.@zone[1].network='wanb'
+uci commit firewall
+
+# ---------- mwan3：3:1 负载均衡 + 故障切换 ----------
+# 接口定义
+uci -q delete mwan3.wan
+uci -q set mwan3.wan='interface'
+uci -q set mwan3.wan.enabled='1'
+uci -q set mwan3.wan.weight='3'
+uci -q set mwan3.wan.interval='5'
+uci -q set mwan3.wan.count='1'
+uci -q set mwan3.wan.timeout='2'
+uci -q set mwan3.wan.reliability='0'
+uci -q add_list mwan3.wan.track_ip='223.5.5.5'
+uci -q add_list mwan3.wan.track_ip='119.29.29.29'
+
+uci -q delete mwan3.wanb
+uci -q set mwan3.wanb='interface'
+uci -q set mwan3.wanb.enabled='1'
+uci -q set mwan3.wanb.weight='1'
+uci -q set mwan3.wanb.interval='5'
+uci -q set mwan3.wanb.count='1'
+uci -q set mwan3.wanb.timeout='2'
+uci -q set mwan3.wanb.reliability='0'
+uci -q add_list mwan3.wanb.track_ip='223.6.6.6'
+uci -q add_list mwan3.wanb.track_ip='119.29.29.29'
+
+# 成员：wan 权重3，wanb 权重1
+uci -q delete mwan3.wan_m1_w3
+uci -q set mwan3.wan_m1_w3='member'
+uci -q set mwan3.wan_m1_w3.interface='wan'
+uci -q set mwan3.wan_m1_w3.metric='1'
+uci -q set mwan3.wan_m1_w3.weight='3'
+
+uci -q delete mwan3.wanb_m1_w1
+uci -q set mwan3.wanb_m1_w1='member'
+uci -q set mwan3.wanb_m1_w1.interface='wanb'
+uci -q set mwan3.wanb_m1_w1.metric='1'
+uci -q set mwan3.wanb_m1_w1.weight='1'
+
+# 策略：balanced 3:1，单线故障自动切换
+uci -q delete mwan3.balanced
+uci -q set mwan3.balanced='policy'
+uci -q set mwan3.balanced.lastresort='default'
+uci -q add_list mwan3.balanced.use_member='wan_m1_w3'
+uci -q add_list mwan3.balanced.use_member='wanb_m1_w1'
+
+uci -q delete mwan3.wan_only
+uci -q set mwan3.wan_only='policy'
+uci -q set mwan3.wan_only.lastresort='default'
+uci -q add_list mwan3.wan_only.use_member='wan_m1_w3'
+
+uci -q delete mwan3.wanb_only
+uci -q set mwan3.wanb_only='policy'
+uci -q set mwan3.wanb_only.lastresort='default'
+uci -q add_list mwan3.wanb_only.use_member='wanb_m1_w1'
+
+# 默认规则：所有流量走 balanced
+uci -q delete mwan3.default_rule
+uci -q set mwan3.default_rule='rule'
+uci -q set mwan3.default_rule.lookup='balanced'
+uci -q set mwan3.default_rule.family='ipv4'
+uci -q set mwan3.default_rule.priority='100'
+uci -q set mwan3.default_rule.use_policy='balanced'
+
+uci commit mwan3
+
+# ---------- 定时重启：每周一 04:00 ----------
+[ -f /etc/crontabs/root ] || touch /etc/crontabs/root
+grep -q '/sbin/reboot' /etc/crontabs/root || echo '0 4 * * 1 /sbin/reboot' >> /etc/crontabs/root
+
+# ---------- 连接跟踪表调优（512MB 内存可放大） ----------
+[ -d /etc/sysctl.d ] || mkdir -p /etc/sysctl.d
+cat > /etc/sysctl.d/99-zn-m2-conntrack.conf <<'EOF'
+net.netfilter.nf_conntrack_max=65536
+net.netfilter.nf_conntrack_tcp_timeout_established=86400
+net.ipv4.tcp_syncookies=1
+EOF
+
+# 开机自启
+uci -q set mwan3.globals.enabled='1'
+uci commit mwan3
+/etc/init.d/mwan3 enable
+/etc/init.d/cron enable
 
 exit 0
