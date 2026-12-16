@@ -8,6 +8,10 @@ on:
         type: choice
         options: [full, lite, both]
         default: full
+      prepare_only:
+        description: Only validate config (no full build)
+        type: boolean
+        default: false
   push:
     branches: [main, master]
     paths:
@@ -63,8 +67,10 @@ jobs:
         run: bash build.sh "$RUNNER_TEMP/zn-m2-build" "$RUNNER_TEMP/zn-m2-firmware" "$(nproc)" "$FIRMWARE_PROFILE"
         env:
           FIRMWARE_PROFILE: ${{ matrix.profile }}
+          PREPARE_ONLY: ${{ inputs.prepare_only && '1' || '0' }}
 
       - name: Upload firmware
+        if: ${{ !inputs.prepare_only }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: immortalwrt-zn-m2-${{ matrix.profile }}-${{ github.sha }}-${{ github.run_attempt }}
