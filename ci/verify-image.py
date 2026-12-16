@@ -12,16 +12,24 @@ with factory.open("rb") as stream:
 packages = {line.split()[0] for line in manifest.read_text().splitlines() if line.strip()}
 required = {
     "luci-theme-argon",
-    "luci-app-passwall",
-    "xray-core",
-    "smartdns",
-    "luci-app-smartdns",
-    "adguardhome",
-    "luci-app-adguardhome",
+    "luci-i18n-base-zh-cn",
+    "mwan3",
+    "luci-app-mwan3",
+    "luci-i18n-mwan3-zh-cn",
+    "dnsmasq-full",
+    "kmod-qca-nss-dp",
+}
+forbidden = {
+    "kmod-ath11k",
     "kmod-ath11k-ahb",
     "ath11k-firmware-ipq6018-ddwrt",
     "ipq-wifi-zn_m2",
-    "kmod-qca-nss-dp",
+    "wpad-basic-mbedtls",
+    "wpad-openssl",
+    "luci-app-passwall",
+    "xray-core",
+    "smartdns",
+    "adguardhome",
 }
 full_config = Path(__file__).resolve().parents[1] / "config" / "zn_m2-full.config"
 full_packages = {
@@ -40,5 +48,8 @@ else:
 missing = sorted(required - packages)
 if missing:
     raise SystemExit("Missing packages: " + ", ".join(missing))
+unexpected = sorted(forbidden & packages)
+if unexpected:
+    raise SystemExit("Forbidden packages present: " + ", ".join(unexpected))
 
 print(f"Verified {profile} package manifest and {size:,}-byte ZN M2 UBI image")
