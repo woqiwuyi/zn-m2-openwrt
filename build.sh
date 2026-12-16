@@ -57,10 +57,7 @@ if [[ $(git rev-parse --verify HEAD 2>/dev/null || true) != "$source_rev" ]]; th
     git switch --detach "$source_rev"
 fi
 routing_patch=$project/patches/zn-m2-software-routing.patch
-rings_patch=990-zn-m2-ath11k-small-rings.patch
-if [[ $profile == full ]] &&
-    { git apply --reverse --check "$routing_patch" 2>/dev/null ||
-      [[ -f package/kernel/mac80211/patches/ath11k/$rings_patch ]]; }; then
+if [[ $profile == full ]] && git apply --reverse --check "$routing_patch" 2>/dev/null; then
     echo 'The existing source tree is configured for lite. Use a separate build directory for full.' >&2
     exit 2
 fi
@@ -69,7 +66,6 @@ printf '%s\n' "$profile" > "$profile_file"
 patches=("$project/patches/host-ninja-jobserver.patch")
 if [[ $profile == lite ]]; then
     patches+=("$routing_patch")
-    install -m 644 "$project/patches/$rings_patch" "package/kernel/mac80211/patches/ath11k/$rings_patch"
     install -Dm644 "$project/files/etc/sysctl.d/97-zn-m2-memory.conf" files/etc/sysctl.d/97-zn-m2-memory.conf
 fi
 for patch in "${patches[@]}"; do
@@ -96,9 +92,8 @@ fi
 cat "$project/config/zn_m2.config" "$profile_config" > .config
 make defconfig 2>&1 | tee "$workspace/logs/defconfig.log"
 required_config=(TARGET_qualcommax_ipq60xx_DEVICE_zn_m2 PACKAGE_luci-theme-argon
-    PACKAGE_luci-app-passwall PACKAGE_luci-app-passwall_INCLUDE_Xray PACKAGE_xray-core PACKAGE_smartdns PACKAGE_luci-app-smartdns
-    PACKAGE_adguardhome PACKAGE_luci-app-adguardhome PACKAGE_kmod-ath11k-ahb
-    PACKAGE_ath11k-firmware-ipq6018-ddwrt PACKAGE_ipq-wifi-zn_m2 PACKAGE_kmod-qca-nss-dp)
+    PACKAGE_luci-i18n-base-zh-cn PACKAGE_mwan3 PACKAGE_luci-app-mwan3
+    PACKAGE_dnsmasq-full PACKAGE_kmod-qca-nss-dp)
 for option in "${required_config[@]}"; do
     grep -Fxq "CONFIG_$option=y" .config || { echo "Missing build option $option" >&2; exit 1; }
 done
@@ -108,6 +103,11 @@ if [[ $profile == full ]]; then
     done < "$profile_config"
 elif grep -Eq '^CONFIG_(ATH11K_NSS_SUPPORT|PACKAGE_(nss-(eip-)?firmware|kmod-qca-mcs|kmod-qca-nss-(drv[^=]*|ecm|crypto)))=[ym]$' .config; then
     echo 'The lite profile requires the software network path.' >&2
+    exit 1
+fi
+# 定制版：无线相关包必须全部关闭
+if grep -Eq '^CONFIG_(PACKAGE_(kmod-ath11k|kmod-ath11k-ahb|kmod-ath11k-pci|ath11k-firmware-ipq6018-ddwrt|ipq-wifi-zn_m2|wpad-basic-mbedtls|wpad-openssl)|ATH11K_NSS_SUPPORT|NSS_DRV_WIFIOFFLOAD_ENABLE)=[ym]$' .config; then
+    echo 'Wireless packages must be disabled in this build.' >&2
     exit 1
 fi
 cp .config "$workspace/logs/resolved.config"
@@ -148,10 +148,6 @@ if [[ ${#roots[@]} != 1 ]]; then
     exit 1
 fi
 rootfs="$source_dir/${roots[0]}"
-passwall_config=$workspace/logs/xray-reality-vision-test.json
-lua5.1 "$project/ci/verify-passwall.lua" "$rootfs/usr/lib/lua/luci/passwall/util_xray.lua" > "$passwall_config"
-qemu-aarch64-static -L "$rootfs" "$rootfs/usr/bin/xray" run -test -config "$passwall_config" 2>&1 |
-    tee "$workspace/logs/xray-reality-vision-test.log"
 python3 "$project/ci/verify-image.py" "${factory[0]}" "${manifest[0]}" "$profile"
 cp -- "${factory[0]}" "${upgrade[0]}" "${manifest[0]}" .config "$project/sources.lock" "$output/"
 printf '%s\n' "$profile" > "$output/BUILD_PROFILE"
