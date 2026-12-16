@@ -99,6 +99,7 @@ for option in "${required_config[@]}"; do
 done
 if [[ $profile == full ]]; then
     while IFS= read -r option; do
+        [[ -z $option || $option == \#* ]] && continue
         grep -Fxq "$option" .config || { echo "Missing full profile option $option" >&2; exit 1; }
     done < "$profile_config"
 elif grep -Eq '^CONFIG_(ATH11K_NSS_SUPPORT|PACKAGE_(nss-(eip-)?firmware|kmod-qca-mcs|kmod-qca-nss-(drv[^=]*|ecm|crypto)))=[ym]$' .config; then
