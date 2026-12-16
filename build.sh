@@ -92,7 +92,7 @@ fi
 cat "$project/config/zn_m2.config" "$profile_config" > .config
 make defconfig 2>&1 | tee "$workspace/logs/defconfig.log"
 required_config=(TARGET_qualcommax_ipq60xx_DEVICE_zn_m2 PACKAGE_luci-theme-argon
-    PACKAGE_luci-i18n-base-zh-cn PACKAGE_mwan3 PACKAGE_luci-app-mwan3
+    LUCI_LANG_zh_Hans PACKAGE_mwan3 PACKAGE_luci-app-mwan3
     PACKAGE_dnsmasq-full PACKAGE_kmod-qca-nss-dp)
 for option in "${required_config[@]}"; do
     grep -Fxq "CONFIG_$option=y" .config || { echo "Missing build option $option" >&2; exit 1; }
