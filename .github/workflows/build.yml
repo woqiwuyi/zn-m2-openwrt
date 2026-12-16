@@ -1,13 +1,13 @@
-name: Build ZN M2 ImmortalWrt
+name: Build ZN M2 Custom (512MB / no-wifi / NSS / mwan3)
 
 on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Firmware profile
+        description: Firmware profile (full = NSS build)
         type: choice
-        options: [both, lite, full]
-        default: both
+        options: [full, lite, both]
+        default: full
   push:
     branches: [main, master]
     paths:
